@@ -110,7 +110,7 @@ The default values are defined in the library chart's `templates/_helpers.tpl` f
 For a complete list of configuration options, print that file from the packaged chart:
 
 ```bash
-tar -xzOf charts/diagrid-dapr-injector-1.0.2.tgz diagrid-dapr-injector/templates/_helpers.tpl
+tar -xzOf charts/diagrid-dapr-injector-*.tgz diagrid-dapr-injector/templates/_helpers.tpl
 ```
 
 ### File-based Sidecar Logging
