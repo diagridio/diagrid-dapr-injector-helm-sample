@@ -1,5 +1,10 @@
 # Diagrid Dapr Injector Helm Library Chart
 
+A Helm library chart that injects the [Diagrid D3E](https://docs.diagrid.io/dapr-open-source/d3e/) (enterprise Dapr) sidecar into your workloads at render time, with no injector webhook.
+
+- [SAMPLE.md](SAMPLE.md): walkthrough that runs the pub/sub sample on a local kind cluster.
+- [d3e-configs/README.md](d3e-configs/README.md): values templates for installing the D3E control plane in different deployment scenarios.
+
 ## Overview
 
 The Diagrid Dapr Injector is a Helm library chart designed to inject the Dapr sidecar into your Kubernetes application workloads (e.g., Deployments, StatefulSets). This chart is based on the [dapr/dapr](https://github.com/dapr/dapr) project but functions as a library chart rather than a standalone installation.
@@ -87,7 +92,7 @@ spec:
 
 ## Configuration
 
-The default values are defined in the [templates/_helpers.tpl](diagrid-dapr-injector/templates/_helpers.tpl) file. Key configuration options include:
+The default values are defined in the library chart's `templates/_helpers.tpl` file, which ships inside the packaged chart at [charts/diagrid-dapr-injector-1.0.2.tgz](charts/diagrid-dapr-injector-1.0.2.tgz). Key configuration options include:
 
 - `dapr.image`: Dapr sidecar image settings
 - `dapr.controlPlaneNamespace`: Namespace for the Dapr control plane
@@ -102,7 +107,11 @@ The default values are defined in the [templates/_helpers.tpl](diagrid-dapr-inje
 - `dapr.injectDaprResources`: Enable Dapr without CRDs
 - `dapr.configurationFiles`: List of configuration files to be injected into the sidecar
 
-For a complete list of configuration options, refer to the `templates/_helpers.tpl` file in the chart.
+For a complete list of configuration options, print that file from the packaged chart:
+
+```bash
+tar -xzOf charts/diagrid-dapr-injector-*.tgz diagrid-dapr-injector/templates/_helpers.tpl
+```
 
 ### File-based Sidecar Logging
 
@@ -139,7 +148,7 @@ diagrid_dapr_injector:
     - config.yaml
 ```
 
-In standalone mode, the injector automatically mounts Dapr configurations, components, HTTP endpoints, resiliencies, and subscriptions into the workload. To enable this, ensure that all necessary resource files are placed in `resources/{type}` and listed in your confifuration files listed:
+In standalone mode, the injector automatically mounts Dapr configurations, components, HTTP endpoints, resiliencies, and subscriptions into the workload. To enable this, ensure that all necessary resource files are placed in `resources/{type}` and listed in your configuration files:
 
 ```yaml
 diagrid_dapr_injector:
@@ -254,9 +263,9 @@ Alternatively, you can pass the trust anchors via the Helm install/upgrade `set`
 helm template --set dapr.controlPlaneNamespace=dapr-system-3 --set "dapr.image.tag=1.16.14-d3e.5" --set-file dapr.trustAnchors=/tmp/trust-anchors.crt -n dapr-system-3 deploy-sample 
 ```
 
-### New Feature: Configurable Sentry Service Account Token Automount
+### Configurable Sentry Service Account Token Automount
 
-D3E versions `1.14.5-d3e.1` and `1.15.6-d3e.1` introduce a new feature for managing service account tokens in the Dapr Sentry component:
+D3E (including `1.16.14-d3e.5`, the version this sample uses) lets you manage service account tokens for the Dapr Sentry component:
 - **`global.rbac.sentry.serviceAccount.automount`**: Controls whether the service account token is automatically mounted.
 - **`global.rbac.sentry.serviceAccount.create`**: Determines whether a service account is created (replaces the deprecated `createServiceAccount` field).
 
@@ -298,7 +307,7 @@ These templates help simplify the complex Helm values required for different dep
 
 ## Support
 
-For issues, feature requests, or questions, please file an issue in the [GitHub repository](https://github.com/diagridio/diagrid-dapr-injector).
+For issues, feature requests, or questions, please file an issue in this repository's [GitHub issues](https://github.com/diagridio/diagrid-dapr-injector-helm-sample/issues).
 
 ## Software License Agreement
 
