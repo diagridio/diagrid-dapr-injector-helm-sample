@@ -92,7 +92,7 @@ spec:
 
 ## Configuration
 
-The default values are defined in the library chart's `templates/_helpers.tpl` file, which ships inside the packaged chart at [charts/diagrid-dapr-injector-1.0.4.tgz](charts/diagrid-dapr-injector-1.0.4.tgz). Key configuration options include:
+The default values are defined in the library chart's `templates/_helpers.tpl` file, which ships inside the packaged chart at [charts/diagrid-dapr-injector-1.0.4.tgz](charts/diagrid-dapr-injector-1.0.4.tgz). Set the `dapr.*` values at the top level of your chart's values, not under `diagrid_dapr_injector`. The library ignores `dapr.*` values under `diagrid_dapr_injector`. Key configuration options include:
 
 - `dapr.image`: Dapr sidecar image settings
 - `dapr.controlPlaneNamespace`: Namespace for the Dapr control plane
@@ -106,8 +106,8 @@ The default values are defined in the library chart's `templates/_helpers.tpl` f
 - `dapr.mtls`: mTLS configuration
 - `dapr.prometheus`: Prometheus metrics settings
 - `dapr.mode`: Dapr mode (standalone or kubernetes)
-- `dapr.injectDaprResources`: Enable Dapr without CRDs
-- `dapr.configurationFiles`: List of configuration files to be injected into the sidecar
+- `diagrid_dapr_injector.injectDaprResources`: Enable Dapr without CRDs
+- `diagrid_dapr_injector.configurationFiles`: List of configuration files to be injected into the sidecar
 
 For a complete list of configuration options, print that file from the packaged chart:
 
@@ -137,6 +137,17 @@ Declare the matching writable volume on the workload pod — the injector adds t
 ```
 
 > Requires `diagrid-dapr-injector` 1.0.2 or later. Earlier releases either did not render `--log-file` (0.1.0) or rendered it with literal quotes that daprd could not open (1.0.1).
+
+`diagrid-dapr-injector` 1.0.3 and later also accept these annotations. Each one adds the daprd flag of the same name:
+
+- `dapr.io/log-outputs`
+- `dapr.io/log-timestamp-format`
+- `dapr.io/log-file-max-size`
+- `dapr.io/log-file-max-backups`
+- `dapr.io/log-file-max-age`
+- `dapr.io/log-file-compression`
+
+Only these D3E releases have the flags: 1.17.13-d3e.4 and later 1.17 releases, 1.18.3-d3e.4 and later 1.18 releases, and all 1.19 releases. Do not set these annotations with an earlier daprd, for example `1.16.14-d3e.5`, which this sample uses. That daprd does not know the flags and stops at start.
 
 ### Dapr without CRDs
 
@@ -269,7 +280,7 @@ helm template --set dapr.controlPlaneNamespace=dapr-system-3 --set "dapr.image.t
 
 > Requires `diagrid-dapr-injector` 1.0.4 or later.
 
-By default, the sidecar reads the `DAPR_TRUST_ANCHORS` environment variable from the `dapr-trust-bundle` Secret. Some security scanners flag environment variables that come from a Secret. The trust anchors are the public root certificate of the control plane, not a secret. The D3E Dapr chart creates a `dapr-trust-bundle` ConfigMap with the same `ca.crt` next to the Secret. To read the trust anchors from that ConfigMap, set `dapr.trustAnchorsSource`:
+By default, the sidecar reads the `DAPR_TRUST_ANCHORS` environment variable from the `dapr-trust-bundle` Secret. Some security scanners flag environment variables that come from a Secret. The trust anchors are the public root certificate of the control plane, not a secret. The D3E Dapr chart creates a `dapr-trust-bundle` ConfigMap next to the Secret, and sentry writes the same `ca.crt` to both. To read the trust anchors from that ConfigMap, set `dapr.trustAnchorsSource`:
 
 ```yaml
 dapr:
@@ -283,19 +294,23 @@ dapr:
 | `secret` (default) | Key `ca.crt` of the `dapr-trust-bundle` Secret |
 | `configMap` | Key `ca.crt` of the `dapr-trust-bundle` ConfigMap |
 
-Any other value makes the render fail. If you set `dapr.trustAnchors`, the sidecar uses that value and ignores `dapr.trustAnchorsSource`.
+Any other value makes the render fail. If you set `dapr.trustAnchors`, the sidecar uses that value and does not read the Secret or the ConfigMap. `dapr.trustAnchorsSource` must still be `secret` or `configMap`.
 
 Before you choose `configMap`, check these points:
 
 - Kubernetes reads the ConfigMap from the workload's namespace, the same as the Secret. If the workload is in a different namespace than the control plane, set `dapr.trustAnchors` instead.
-- Anyone who can edit ConfigMaps in that namespace can replace the root certificate that the sidecars trust. This is often a larger group than the people who can edit Secrets. Check the RBAC of the namespace.
-- The ConfigMap must hold the same `ca.crt` as the Secret. Sentry writes both when it creates the root certificate. A tool that writes only the Secret, for example dapr-cert-manager or a manual edit, leaves an old certificate in the ConfigMap. Compare the two before you switch, and after each change to the root certificate. This command prints nothing when they match:
+- Anyone who can edit ConfigMaps in that namespace can replace the root certificate that the sidecars trust. This is often a larger group than the people who can edit Secrets. Check the RBAC of the namespace. In a full D3E install, placement, the scheduler, the operator and the sidecar injector also read this ConfigMap. So restrict who can edit it with either source.
+- The ConfigMap must hold the same `ca.crt` as the Secret. Sentry writes both. Sometimes the root certificate changes in the Secret only, for example after a manual edit or with dapr-cert-manager. Then sentry finds the mismatch, creates a new self-signed root and writes it to both objects. This happens with either source. To use your own root certificate, set all three D3E chart values `dapr_sentry.tls.root.certPEM`, `dapr_sentry.tls.issuer.certPEM` and `dapr_sentry.tls.issuer.keyPEM`. The chart then writes the same `ca.crt` to both objects. Before you switch, compare the two. This command prints nothing when they match:
 
 ```bash
 diff \
   <(kubectl get secret -n dapr-system dapr-trust-bundle -o jsonpath="{.data['ca\.crt']}" | base64 -d) \
   <(kubectl get configmap -n dapr-system dapr-trust-bundle -o jsonpath="{.data['ca\.crt']}")
 ```
+
+Replace `dapr-system` with your control-plane namespace (`d3e-sample` in this sample).
+
+After a change to the root certificate, restart the workloads, for example with `kubectl rollout restart deployment -n <namespace>`. Kubernetes reads `DAPR_TRUST_ANCHORS` from the Secret or the ConfigMap only when the container starts, and daprd does not reload it. Until a pod restarts, its sidecar trusts the old root.
 
 To try this option with the sample, run `make sample-standalone-no-crds-trust-anchors-configmap` in place of `make sample`.
 
