@@ -25,7 +25,7 @@ In your Helm chart's `Chart.yaml` file, add the following dependency:
 ```yaml
 dependencies:
   - name: diagrid-dapr-injector
-    version: 1.0.2
+    version: 1.0.4
     repository: oci://public.ecr.aws/diagrid/d3e-charts
     alias: diagrid_dapr_injector
 ```
@@ -92,11 +92,13 @@ spec:
 
 ## Configuration
 
-The default values are defined in the library chart's `templates/_helpers.tpl` file, which ships inside the packaged chart at [charts/diagrid-dapr-injector-1.0.2.tgz](charts/diagrid-dapr-injector-1.0.2.tgz). Key configuration options include:
+The default values are defined in the library chart's `templates/_helpers.tpl` file, which ships inside the packaged chart at [charts/diagrid-dapr-injector-1.0.4.tgz](charts/diagrid-dapr-injector-1.0.4.tgz). Key configuration options include:
 
 - `dapr.image`: Dapr sidecar image settings
 - `dapr.controlPlaneNamespace`: Namespace for the Dapr control plane
 - `dapr.controlPlaneTrustDomain`: Trust domain for the cluster
+- `dapr.trustAnchors`: Root certificate that the sidecar trusts, in PEM format (see [Trust Anchors](#trust-anchors))
+- `dapr.trustAnchorsSource`: Where the sidecar reads the trust anchors from when `dapr.trustAnchors` is empty: `secret` (default) or `configMap`
 - `dapr.actors`: Actor service configuration
 - `dapr.reminders`: Reminder service configuration
 - `dapr.scheduler`: Scheduler settings
@@ -230,7 +232,7 @@ If your Dapr enabled apps are using components that fetch secrets from non-defau
 
 Trust anchors are essential for verifying the authenticity of the Dapr control plane.
 
-By default, this sidecar injector library does not require explicit trust anchor configuration when the Dapr control plane and the workload are in the same namespace. In this scenario, the sidecar injector automatically utilizes the default trust anchors for the control plane via the Kubernetes downward API.
+By default, this sidecar injector library does not require explicit trust anchor configuration when the Dapr control plane and the workload are in the same namespace. In this scenario, the sidecar reads the trust anchors from key `ca.crt` of the `dapr-trust-bundle` Secret in the workload's namespace. To read them from the ConfigMap of the same name, see [Reading the Trust Anchors from a ConfigMap](#reading-the-trust-anchors-from-a-configmap).
 
 However, manual configuration of trust anchors is necessary when the Dapr control plane operates in a different namespace than the workload.
 
@@ -262,6 +264,40 @@ Alternatively, you can pass the trust anchors via the Helm install/upgrade `set`
 # also showing passing the image tag, custom control plane namespace, and the trust anchors from a file
 helm template --set dapr.controlPlaneNamespace=dapr-system-3 --set "dapr.image.tag=1.16.14-d3e.5" --set-file dapr.trustAnchors=/tmp/trust-anchors.crt -n dapr-system-3 deploy-sample 
 ```
+
+### Reading the Trust Anchors from a ConfigMap
+
+> Requires `diagrid-dapr-injector` 1.0.4 or later.
+
+By default, the sidecar reads the `DAPR_TRUST_ANCHORS` environment variable from the `dapr-trust-bundle` Secret. Some security scanners flag environment variables that come from a Secret. The trust anchors are the public root certificate of the control plane, not a secret. The D3E Dapr chart creates a `dapr-trust-bundle` ConfigMap with the same `ca.crt` next to the Secret. To read the trust anchors from that ConfigMap, set `dapr.trustAnchorsSource`:
+
+```yaml
+dapr:
+  trustAnchorsSource: configMap
+```
+
+`dapr.trustAnchorsSource` accepts two values:
+
+| Value | The sidecar reads `DAPR_TRUST_ANCHORS` from |
+| --- | --- |
+| `secret` (default) | Key `ca.crt` of the `dapr-trust-bundle` Secret |
+| `configMap` | Key `ca.crt` of the `dapr-trust-bundle` ConfigMap |
+
+Any other value makes the render fail. If you set `dapr.trustAnchors`, the sidecar uses that value and ignores `dapr.trustAnchorsSource`.
+
+Before you choose `configMap`, check these points:
+
+- Kubernetes reads the ConfigMap from the workload's namespace, the same as the Secret. If the workload is in a different namespace than the control plane, set `dapr.trustAnchors` instead.
+- Anyone who can edit ConfigMaps in that namespace can replace the root certificate that the sidecars trust. This is often a larger group than the people who can edit Secrets. Check the RBAC of the namespace.
+- The ConfigMap must hold the same `ca.crt` as the Secret. Sentry writes both when it creates the root certificate. A tool that writes only the Secret, for example dapr-cert-manager or a manual edit, leaves an old certificate in the ConfigMap. Compare the two before you switch, and after each change to the root certificate. This command prints nothing when they match:
+
+```bash
+diff \
+  <(kubectl get secret -n dapr-system dapr-trust-bundle -o jsonpath="{.data['ca\.crt']}" | base64 -d) \
+  <(kubectl get configmap -n dapr-system dapr-trust-bundle -o jsonpath="{.data['ca\.crt']}")
+```
+
+To try this option with the sample, run `make sample-standalone-no-crds-trust-anchors-configmap` in place of `make sample`.
 
 ### Configurable Sentry Service Account Token Automount
 

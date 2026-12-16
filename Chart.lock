@@ -1,6 +1,6 @@
 dependencies:
 - name: diagrid-dapr-injector
   repository: oci://public.ecr.aws/diagrid/d3e-charts
-  version: 1.0.2
-digest: sha256:2d277af43064a0c9132afecf9586bc5656b8a159a2b64f0153d0a893e0bc2781
-generated: "2026-06-08T12:19:50.089526+01:00"
+  version: 1.0.4
+digest: sha256:e753e1e8eac2e90e7120caf46b7a79d20ddfe144212d0707b109cdc686b1138d
+generated: "2026-12-16T14:47:13.650611Z"

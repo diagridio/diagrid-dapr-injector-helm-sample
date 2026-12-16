@@ -24,6 +24,16 @@ sample-standalone-no-crds:
 		-f sample-configs/standalone-no-crds.yaml \
 		d3e-sample .
 
+# Same as sample-standalone-no-crds, but daprd reads DAPR_TRUST_ANCHORS from the
+# dapr-trust-bundle ConfigMap in place of the Secret.
+sample-standalone-no-crds-trust-anchors-configmap:
+	helm install \
+		--create-namespace \
+		-n d3e-sample \
+		-f sample-configs/standalone-no-crds.yaml \
+		--set dapr.trustAnchorsSource=configMap \
+		d3e-sample .
+
 sample-with-crds-no-cluster-roles:
 	helm install \
 		--create-namespace \
