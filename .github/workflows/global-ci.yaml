@@ -30,6 +30,13 @@ jobs:
             check_crds: true
             check_cluster_roles: true
 
+          - name: Standalone - No CRDs & Trust Anchors from ConfigMap
+            d3e_target: d3e-standalone
+            sample_target: sample-standalone-no-crds-trust-anchors-configmap
+            check_crds: true
+            check_cluster_roles: true
+            trust_anchors_source: configMap
+
           - name: With CRDs - No ClusterRoles
             d3e_target: d3e-with-crds-no-cluster-roles
             sample_target: sample-with-crds-no-cluster-roles
@@ -161,6 +168,18 @@ jobs:
           echo "still $EARLY after 5s, as expected"
           await_completed "$ID"
           echo "✅ delayed workflow $ID completed"
+
+      - name: Ensure daprd reads the trust anchors from the ConfigMap
+        if: matrix.trust_anchors_source == 'configMap'
+        run: |
+          sources=$(kubectl get pods -n d3e-sample -o json | jq -r '.items[].spec.containers[] | select(.name == "daprd") | .env[] | select(.name == "DAPR_TRUST_ANCHORS") | .valueFrom | keys[0]')
+          echo "DAPR_TRUST_ANCHORS sources:"
+          echo "$sources"
+          if [ -z "$sources" ] || echo "$sources" | grep -qv '^configMapKeyRef$'; then
+            echo "❌ Every daprd container must read DAPR_TRUST_ANCHORS through configMapKeyRef"
+            exit 1
+          fi
+          echo "✅ daprd reads DAPR_TRUST_ANCHORS from the ConfigMap"
 
       - name: Ensure no CRDs exist
         if: matrix.check_crds

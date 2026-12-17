@@ -1,5 +1,10 @@
 # Diagrid Dapr Injector Helm Library Chart
 
+A Helm library chart that injects the [Diagrid D3E](https://docs.diagrid.io/dapr-open-source/d3e/) (enterprise Dapr) sidecar into your workloads at render time, with no injector webhook.
+
+- [SAMPLE.md](SAMPLE.md): walkthrough that runs the pub/sub sample on a local kind cluster.
+- [d3e-configs/README.md](d3e-configs/README.md): values templates for installing the D3E control plane in different deployment scenarios.
+
 ## Overview
 
 The Diagrid Dapr Injector is a Helm library chart designed to inject the Dapr sidecar into your Kubernetes application workloads (e.g., Deployments, StatefulSets). This chart is based on the [dapr/dapr](https://github.com/dapr/dapr) project but functions as a library chart rather than a standalone installation.
@@ -20,7 +25,7 @@ In your Helm chart's `Chart.yaml` file, add the following dependency:
 ```yaml
 dependencies:
   - name: diagrid-dapr-injector
-    version: 1.0.2
+    version: 1.0.4
     repository: oci://public.ecr.aws/diagrid/d3e-charts
     alias: diagrid_dapr_injector
 ```
@@ -87,11 +92,13 @@ spec:
 
 ## Configuration
 
-The default values are defined in the [templates/_helpers.tpl](diagrid-dapr-injector/templates/_helpers.tpl) file. Key configuration options include:
+The default values are defined in the library chart's `templates/_helpers.tpl` file, which ships inside the packaged chart at [charts/diagrid-dapr-injector-1.0.4.tgz](charts/diagrid-dapr-injector-1.0.4.tgz). Set the `dapr.*` values at the top level of your chart's values, not under `diagrid_dapr_injector`. The library ignores `dapr.*` values under `diagrid_dapr_injector`. Key configuration options include:
 
 - `dapr.image`: Dapr sidecar image settings
 - `dapr.controlPlaneNamespace`: Namespace for the Dapr control plane
 - `dapr.controlPlaneTrustDomain`: Trust domain for the cluster
+- `dapr.trustAnchors`: Root certificate that the sidecar trusts, in PEM format (see [Trust Anchors](#trust-anchors))
+- `dapr.trustAnchorsSource`: Where the sidecar reads the trust anchors from when `dapr.trustAnchors` is empty: `secret` (default) or `configMap`
 - `dapr.actors`: Actor service configuration
 - `dapr.reminders`: Reminder service configuration
 - `dapr.scheduler`: Scheduler settings
@@ -99,10 +106,14 @@ The default values are defined in the [templates/_helpers.tpl](diagrid-dapr-inje
 - `dapr.mtls`: mTLS configuration
 - `dapr.prometheus`: Prometheus metrics settings
 - `dapr.mode`: Dapr mode (standalone or kubernetes)
-- `dapr.injectDaprResources`: Enable Dapr without CRDs
-- `dapr.configurationFiles`: List of configuration files to be injected into the sidecar
+- `diagrid_dapr_injector.injectDaprResources`: Enable Dapr without CRDs
+- `diagrid_dapr_injector.configurationFiles`: List of configuration files to be injected into the sidecar
 
-For a complete list of configuration options, refer to the `templates/_helpers.tpl` file in the chart.
+For a complete list of configuration options, print that file from the packaged chart:
+
+```bash
+tar -xzOf charts/diagrid-dapr-injector-*.tgz diagrid-dapr-injector/templates/_helpers.tpl
+```
 
 ### File-based Sidecar Logging
 
@@ -127,6 +138,17 @@ Declare the matching writable volume on the workload pod — the injector adds t
 
 > Requires `diagrid-dapr-injector` 1.0.2 or later. Earlier releases either did not render `--log-file` (0.1.0) or rendered it with literal quotes that daprd could not open (1.0.1).
 
+`diagrid-dapr-injector` 1.0.3 and later also accept these annotations. Each one adds the daprd flag of the same name:
+
+- `dapr.io/log-outputs`
+- `dapr.io/log-timestamp-format`
+- `dapr.io/log-file-max-size`
+- `dapr.io/log-file-max-backups`
+- `dapr.io/log-file-max-age`
+- `dapr.io/log-file-compression`
+
+Only these D3E releases have the flags: 1.17.13-d3e.4 and later 1.17 releases, 1.18.3-d3e.4 and later 1.18 releases, and all 1.19 releases. Do not set these annotations with an earlier daprd, for example `1.16.14-d3e.5`, which this sample uses. That daprd does not know the flags and stops at start.
+
 ### Dapr without CRDs
 
 This Helm library chart enables the use of Dapr without CRDs. To enable this feature, set the injectDaprResources flag to true in your values file:
@@ -139,7 +161,7 @@ diagrid_dapr_injector:
     - config.yaml
 ```
 
-In standalone mode, the injector automatically mounts Dapr configurations, components, HTTP endpoints, resiliencies, and subscriptions into the workload. To enable this, ensure that all necessary resource files are placed in `resources/{type}` and listed in your confifuration files listed:
+In standalone mode, the injector automatically mounts Dapr configurations, components, HTTP endpoints, resiliencies, and subscriptions into the workload. To enable this, ensure that all necessary resource files are placed in `resources/{type}` and listed in your configuration files:
 
 ```yaml
 diagrid_dapr_injector:
@@ -221,7 +243,7 @@ If your Dapr enabled apps are using components that fetch secrets from non-defau
 
 Trust anchors are essential for verifying the authenticity of the Dapr control plane.
 
-By default, this sidecar injector library does not require explicit trust anchor configuration when the Dapr control plane and the workload are in the same namespace. In this scenario, the sidecar injector automatically utilizes the default trust anchors for the control plane via the Kubernetes downward API.
+By default, this sidecar injector library does not require explicit trust anchor configuration when the Dapr control plane and the workload are in the same namespace. In this scenario, the sidecar reads the trust anchors from key `ca.crt` of the `dapr-trust-bundle` Secret in the workload's namespace. To read them from the ConfigMap of the same name, see [Reading the Trust Anchors from a ConfigMap](#reading-the-trust-anchors-from-a-configmap).
 
 However, manual configuration of trust anchors is necessary when the Dapr control plane operates in a different namespace than the workload.
 
@@ -254,9 +276,47 @@ Alternatively, you can pass the trust anchors via the Helm install/upgrade `set`
 helm template --set dapr.controlPlaneNamespace=dapr-system-3 --set "dapr.image.tag=1.16.14-d3e.5" --set-file dapr.trustAnchors=/tmp/trust-anchors.crt -n dapr-system-3 deploy-sample 
 ```
 
-### New Feature: Configurable Sentry Service Account Token Automount
+### Reading the Trust Anchors from a ConfigMap
 
-D3E versions `1.14.5-d3e.1` and `1.15.6-d3e.1` introduce a new feature for managing service account tokens in the Dapr Sentry component:
+> Requires `diagrid-dapr-injector` 1.0.4 or later.
+
+By default, the sidecar reads the `DAPR_TRUST_ANCHORS` environment variable from the `dapr-trust-bundle` Secret. Some security scanners flag environment variables that come from a Secret. The trust anchors are the public root certificate of the control plane, not a secret. The D3E Dapr chart creates a `dapr-trust-bundle` ConfigMap next to the Secret, and sentry writes the same `ca.crt` to both. To read the trust anchors from that ConfigMap, set `dapr.trustAnchorsSource`:
+
+```yaml
+dapr:
+  trustAnchorsSource: configMap
+```
+
+`dapr.trustAnchorsSource` accepts two values:
+
+| Value | The sidecar reads `DAPR_TRUST_ANCHORS` from |
+| --- | --- |
+| `secret` (default) | Key `ca.crt` of the `dapr-trust-bundle` Secret |
+| `configMap` | Key `ca.crt` of the `dapr-trust-bundle` ConfigMap |
+
+Any other value makes the render fail. If you set `dapr.trustAnchors`, the sidecar uses that value and does not read the Secret or the ConfigMap. `dapr.trustAnchorsSource` must still be `secret` or `configMap`.
+
+Before you choose `configMap`, check these points:
+
+- Kubernetes reads the ConfigMap from the workload's namespace, the same as the Secret. If the workload is in a different namespace than the control plane, set `dapr.trustAnchors` instead.
+- Anyone who can edit ConfigMaps in that namespace can replace the root certificate that the sidecars trust. This is often a larger group than the people who can edit Secrets. Check the RBAC of the namespace. In a full D3E install, placement, the scheduler, the operator and the sidecar injector also read this ConfigMap. So restrict who can edit it with either source.
+- The ConfigMap must hold the same `ca.crt` as the Secret. Sentry writes both. Sometimes the root certificate changes in the Secret only, for example after a manual edit or with dapr-cert-manager. Then sentry finds the mismatch, creates a new self-signed root and writes it to both objects. This happens with either source. To use your own root certificate, set all three D3E chart values `dapr_sentry.tls.root.certPEM`, `dapr_sentry.tls.issuer.certPEM` and `dapr_sentry.tls.issuer.keyPEM`. The chart then writes the same `ca.crt` to both objects. Before you switch, compare the two. This command prints nothing when they match:
+
+```bash
+diff \
+  <(kubectl get secret -n dapr-system dapr-trust-bundle -o jsonpath="{.data['ca\.crt']}" | base64 -d) \
+  <(kubectl get configmap -n dapr-system dapr-trust-bundle -o jsonpath="{.data['ca\.crt']}")
+```
+
+Replace `dapr-system` with your control-plane namespace (`d3e-sample` in this sample).
+
+After a change to the root certificate, restart the workloads, for example with `kubectl rollout restart deployment -n <namespace>`. Kubernetes reads `DAPR_TRUST_ANCHORS` from the Secret or the ConfigMap only when the container starts, and daprd does not reload it. Until a pod restarts, its sidecar trusts the old root.
+
+To try this option with the sample, run `make sample-standalone-no-crds-trust-anchors-configmap` in place of `make sample`.
+
+### Configurable Sentry Service Account Token Automount
+
+D3E (including `1.16.14-d3e.5`, the version this sample uses) lets you manage service account tokens for the Dapr Sentry component:
 - **`global.rbac.sentry.serviceAccount.automount`**: Controls whether the service account token is automatically mounted.
 - **`global.rbac.sentry.serviceAccount.create`**: Determines whether a service account is created (replaces the deprecated `createServiceAccount` field).
 
@@ -298,7 +358,7 @@ These templates help simplify the complex Helm values required for different dep
 
 ## Support
 
-For issues, feature requests, or questions, please file an issue in the [GitHub repository](https://github.com/diagridio/diagrid-dapr-injector).
+For issues, feature requests, or questions, please file an issue in this repository's [GitHub issues](https://github.com/diagridio/diagrid-dapr-injector-helm-sample/issues).
 
 ## Software License Agreement
 

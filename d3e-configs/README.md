@@ -201,6 +201,7 @@ These are used by the Makefile commands:
 - `make sample-minimal`
 - `make sample-standalone-no-crds` (default)
 - `make sample-with-crds-no-cluster-roles`
+- `make sample-standalone-no-crds-trust-anchors-configmap` (daprd reads the trust anchors from the ConfigMap)
 - `make sample-workflows` (pairs with `make d3e-scheduler`)
 
 ## Troubleshooting
